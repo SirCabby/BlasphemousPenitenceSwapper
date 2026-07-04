@@ -37,7 +37,7 @@ namespace BlasPenitenceSwapper
     // Scope: the entire mod only acts in True Torment (New Game Plus), detected via
     // Core.GameModeManager.CheckGameModeActive("NEW_GAME_PLUS"). In a regular New Game the
     // penitence statue is meant to stay dormant, so everything here is left vanilla.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.9.0")]
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.10.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -89,13 +89,11 @@ namespace BlasPenitenceSwapper
             L = Logger;
 
             var harmony = new Harmony("local.blasphemous.penitenceswapper");
-            int patched = TryPatch(harmony, CheckActionName + ":OnEnter",
-                                    nameof(Patches.ForceChooseWhenPenitenceActive));
             // The statue's post-choice "Open door" step toggles the gate; with the gate already
             // open (trigger disabled) that toggle would CLOSE it. Block the penitence gate from
             // ever closing so a swap never shuts you in.
-            patched += TryPatch(harmony, "Tools.Level.Actionables.Gate:Open",
-                                nameof(Patches.BlockPenitenceGateClose));
+            int patched = TryPatch(harmony, "Tools.Level.Actionables.Gate:Open",
+                                   nameof(Patches.BlockPenitenceGateClose));
 
             penitentType     = AccessTools.TypeByName(PenitentName);
             interactableType = AccessTools.TypeByName(InteractableName);
@@ -122,9 +120,9 @@ namespace BlasPenitenceSwapper
 
             bool coreOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
             bool fsmOk  = fsmType != null && pActiveState != null && mSendEvent != null;
-            L.LogInfo($"[Penitence] v1.9 ready (True Torment only). patches={patched}/2  flags={coreOk}  fsm={fsmOk}. " +
+            L.LogInfo($"[Penitence] v1.10 ready (True Torment only). gatePatch={patched == 1}  flags={coreOk}  fsm={fsmOk}. " +
                       "Statue stays lit; exit gate never closes or forces a choice.");
-            if (patched != 2 || !coreOk || !fsmOk)
+            if (patched != 1 || !coreOk || !fsmOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; behaviour may be partial.");
         }
 
@@ -279,41 +277,6 @@ namespace BlasPenitenceSwapper
 
     static class Patches
     {
-        internal static bool ForceChooseWhenPenitenceActive(object __instance)
-        {
-            try
-            {
-                if (!PenitenceSwapper.IsTrueTorment()) return true;   // regular New Game -> vanilla statue
-                if (CurrentPenitence() == null) return true;
-                var t = __instance.GetType();
-                object noPenitenceEvent = t.GetField("noPenitenceActive", BindingFlags.Public | BindingFlags.Instance)
-                                           ?.GetValue(__instance);
-                if (noPenitenceEvent == null) return true;
-                object fsm = t.GetProperty("Fsm", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
-                              ?.GetValue(__instance, null);
-                var raise = fsm?.GetType().GetMethod("Event", new[] { noPenitenceEvent.GetType() });
-                if (raise == null) return true;
-                raise.Invoke(fsm, new[] { noPenitenceEvent });
-                t.GetMethod("Finish", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
-                 ?.Invoke(__instance, null);
-                return false;
-            }
-            catch (Exception e)
-            {
-                PenitenceSwapper.L.LogWarning($"[Penitence] could not force the choose branch: {e.Message}.");
-                return true;
-            }
-        }
-
-        static object CurrentPenitence()
-        {
-            var coreType = AccessTools.TypeByName("Framework.Managers.Core");
-            var mgr = coreType?.GetProperty("PenitenceManager", BindingFlags.Public | BindingFlags.Static)
-                             ?.GetValue(null, null);
-            return mgr?.GetType().GetMethod("GetCurrentPenitence", BindingFlags.Public | BindingFlags.Instance)
-                       ?.Invoke(mgr, null);
-        }
-
         // Gate.Open(doOpen, ...): skip any attempt to CLOSE the penitence gate. Other gates (and
         // opening this one) are untouched. Keeps a swap from toggling the exit gate shut.
         internal static bool BlockPenitenceGateClose(object __instance, bool doOpen)

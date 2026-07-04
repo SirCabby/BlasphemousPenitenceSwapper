@@ -7,19 +7,18 @@ This mod is open source!  Check it out at [url=https://github.com/SirCabby/Blasp
 [size=5][b]What it does[/b][/size]
 In [b]True Torment[/b], the penitence statue is [b]always lit and ready[/b]. Walk up to it and the game's normal [b]choose penitence[/b] menu opens, so you can switch between:
 [list]
-[*][b]Penitence of the Bleeding Heart[/b] (PE01)
-[*][b]Penitence of the Unwavering Faith[/b] (PE02)
-[*][b]Penitence of the True Guilt[/b] (PE03)
+[*][b]Penitence of the Bleeding Heart[/b]
+[*][b]Penitence of the Unwavering Faith[/b]
+[*][b]Penitence of the True Guilt[/b]
 [/list]
 [list]
 [*][b]Swap as often as you want[/b] — no need to leave and re-enter the room.
 [*][b]No forced choice[/b] — the gate never closes behind you and you're never trapped into picking one.
 [*]The change saves like any normal penitence choice — just [b]rest at a Prie Dieu[/b] afterwards.
 [/list]
-There are no keybinds and no custom menus — you just use the statue.
 
 [size=5][b]Important: True Torment only[/b][/size]
-This mod only does anything in [b]True Torment / New Game Plus[/b]. In a regular New Game the penitence statue is meant to stay dormant, so the mod deliberately leaves it — and everything else — completely vanilla. Nothing to toggle; it detects the mode for you.
+This mod only does anything in [b]True Torment / New Game Plus[/b]. In a regular New Game the penitence statue is meant to stay dormant.
 
 [size=5][b]Requirements[/b][/size]
 [list]
@@ -48,7 +47,6 @@ This mod only does anything in [b]True Torment / New Game Plus[/b]. In a regular
 [*]Load a [b]True Torment[/b] save.
 [*]Go to the penitence statue and interact with it — it's lit and ready.
 [*]The [b]choose penitence[/b] menu opens. Pick the penitence you want.
-[*][i]Rest at a Prie Dieu afterwards to make the change permanent.[/i]
 [*]Come back and swap again any time — the statue stays open for business.
 [/list]
 
