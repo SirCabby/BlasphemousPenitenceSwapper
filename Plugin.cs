@@ -21,15 +21,21 @@ namespace BlasPenitenceSwapper
     // If you additionally *abandon* a penitence, that penitence keeps an Abandoned=true marker and
     // you're left with none; the statue must always have a penitence to work with.
     //
+    // In True Torment the statue's room (D17Z01S05) also has an object 'PenitenceGateTrigger' - an
+    // FSM that, when you step toward the right exit, closes the 'PenitenceGateOpen' gate and forces
+    // you to (re)choose a penitence. That is the vanilla "pick before you can leave" mechanic.
+    //
     // The mod, using only the game's own code:
     //
-    //  A) Runtime keeper (once per level load, in a gameplay level):
-    //     - Reset PENITENCE_EVENT_FINISHED / PENITENCE_PENITENCE / PENITENCE_NO_PENITENCE to false,
-    //       so the statue is treated as "not yet resolved" and stays available. Your current
-    //       penitence is left ACTIVE - only the event flags change.
-    //     - Clear any Abandoned marker on the three penitences, and if that left you with none,
-    //       re-activate the one that was abandoned, so the statue always has a penitence to swap.
-    //     - Un-consume / reactivate any penitence-statue interactable a stuck save had disabled.
+    //  A) Runtime keeper (every ~0.5s in a gameplay level):
+    //     - Keep PENITENCE_EVENT_FINISHED / PENITENCE_PENITENCE / PENITENCE_NO_PENITENCE at false,
+    //       so the statue's FSM stays in its usable "Wait for event" state and can be used again
+    //       right away - no room re-entry needed. Your current penitence is left ACTIVE.
+    //     - Disable 'PenitenceGateTrigger' in the statue room so the gate never closes and you are
+    //       never forced to choose; you just walk up and use the statue when you want.
+    //     - (Per level load) clear any Abandoned marker and re-activate a penitence if you were
+    //       left with none, and un-consume/reactivate the statue interactable, as repair for
+    //       already-stuck saves.
     //
     //  B) Harmony patch PenitenceCheckCurrent.OnEnter: when a penitence is active, fire the
     //     action's noPenitenceActive event so the statue opens the CHOOSE menu (swap) instead of
@@ -37,11 +43,8 @@ namespace BlasPenitenceSwapper
     //     "No Penitence" button is deliberately left a harmless no-op - removing your penitence is
     //     what bricks the statue.)
     //
-    // Note on timing: the statue's FSM reads the flags when its scene loads. If you load a save
-    // while standing in the statue's room, it may still look disabled on that first load (the mod
-    // resets the flags a moment later). Step to an adjacent room and back and it will be lit; from
-    // then on it stays available. Rest at a Prie Dieu to save a swap.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.4.0")]
+    // Rest at a Prie Dieu to save a swap.
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.5.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -66,6 +69,7 @@ namespace BlasPenitenceSwapper
 
         float pollAccum;
         string lastScene;
+        bool gateTriggerHandled;
 
         void Awake()
         {
@@ -105,14 +109,12 @@ namespace BlasPenitenceSwapper
             fGateOpen   = gateType?.GetField("open", BindingFlags.NonPublic | BindingFlags.Instance);
 
             bool flagsOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
-            L.LogInfo($"[Penitence] v1.4 ready (diagnostic: logs the statue/gate scene map). statuePatch={patched == 1}  flags={flagsOk}  penitent={penitentType != null}. " +
+            L.LogInfo($"[Penitence] v1.5 ready (statue always usable; exit gate never forces a choice). statuePatch={patched == 1}  flags={flagsOk}  penitent={penitentType != null}. " +
                       "The Confessor statue now lets you swap penitence, including in True Torment.");
             if (patched != 1 || !flagsOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; swapping may be partial.");
         }
 
-        // Once per level load, while in a gameplay level, keep the statue available and never let
-        // us get stuck in the abandoned/none state.
         void Update()
         {
             pollAccum += Time.unscaledDeltaTime;
@@ -123,13 +125,47 @@ namespace BlasPenitenceSwapper
                 return;                                        // not in a gameplay level yet
 
             string scene = SceneManager.GetActiveScene().name;
-            if (scene == lastScene) return;                    // already handled this level
-            lastScene = scene;
+            if (scene != lastScene)                            // once per level load
+            {
+                lastScene = scene;
+                gateTriggerHandled = false;
+                DumpPenitenceScene(scene);                     // diagnostic: map the statue/gate wiring
+                KeepPenitence(scene);                          // clear abandoned / keep a penitence active
+                ReenablePenitenceInteractables(scene);
+            }
 
-            DumpPenitenceScene(scene);                         // diagnostic: map the statue/gate wiring
+            // Kill the exit trigger that closes the gate / forces a choice (once per scene, as soon
+            // as it's found), and keep the statue's "not yet resolved" flags false every tick so it
+            // stays in its usable "Wait for event" state - no room re-entry needed to swap again.
+            if (!gateTriggerHandled) NeutralizeGateTrigger(scene);
             ResetDecisionFlags(scene);
-            KeepPenitence(scene);
-            ReenablePenitenceInteractables(scene);
+        }
+
+        // The forced penitence choice comes from the object 'PenitenceGateTrigger' (an FSM in
+        // "Wait for trigger enter"): stepping into it closes 'PenitenceGateOpen' and forces a
+        // selection. Disabling that object leaves the gate open and the statue free to use on foot.
+        void NeutralizeGateTrigger(string scene)
+        {
+            var go = FindInScene("PenitenceGateTrigger", scene);
+            if (go == null) { gateTriggerHandled = true; return; }   // not in this scene
+            if (go.activeSelf)
+            {
+                SafeInvoke(() => go.SetActive(false));
+                L.LogInfo($"[Penitence] disabled 'PenitenceGateTrigger' - the exit gate won't close or force a choice ({scene}).");
+            }
+            gateTriggerHandled = true;
+        }
+
+        static GameObject FindInScene(string name, string scene)
+        {
+            var all = SafeGet(() => Resources.FindObjectsOfTypeAll(typeof(Transform))) as UnityEngine.Object[];
+            if (all == null) return null;
+            foreach (var t in all)
+            {
+                var go = (t as Component)?.gameObject;
+                if (go != null && go.name == name && go.scene.name == scene) return go;
+            }
+            return null;
         }
 
         // Diagnostic (once per scene): if this scene holds the penitence statue, log every
