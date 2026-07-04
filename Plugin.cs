@@ -33,7 +33,7 @@ namespace BlasPenitenceSwapper
     //   saves), and a Harmony patch on PenitenceCheckCurrent for the non-NG+ statue path.
     //
     // Walk up to the statue and choose whenever you like; rest at a Prie Dieu to save the swap.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.7.0")]
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.8.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -67,6 +67,11 @@ namespace BlasPenitenceSwapper
             var harmony = new Harmony("local.blasphemous.penitenceswapper");
             int patched = TryPatch(harmony, CheckActionName + ":OnEnter",
                                     nameof(Patches.ForceChooseWhenPenitenceActive));
+            // The statue's post-choice "Open door" step toggles the gate; with the gate already
+            // open (trigger disabled) that toggle would CLOSE it. Block the penitence gate from
+            // ever closing so a swap never shuts you in.
+            patched += TryPatch(harmony, "Tools.Level.Actionables.Gate:Open",
+                                nameof(Patches.BlockPenitenceGateClose));
 
             penitentType     = AccessTools.TypeByName(PenitentName);
             interactableType = AccessTools.TypeByName(InteractableName);
@@ -93,9 +98,9 @@ namespace BlasPenitenceSwapper
 
             bool coreOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
             bool fsmOk  = fsmType != null && pActiveState != null && mSendEvent != null;
-            L.LogInfo($"[Penitence] v1.7 ready. statuePatch={patched == 1}  flags={coreOk}  fsm={fsmOk}. " +
+            L.LogInfo($"[Penitence] v1.8 ready. patches={patched}/2  flags={coreOk}  fsm={fsmOk}. " +
                       "Statue stays lit; exit gate never closes or forces a choice.");
-            if (patched != 1 || !coreOk || !fsmOk)
+            if (patched != 2 || !coreOk || !fsmOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; behaviour may be partial.");
         }
 
@@ -279,6 +284,17 @@ namespace BlasPenitenceSwapper
                              ?.GetValue(null, null);
             return mgr?.GetType().GetMethod("GetCurrentPenitence", BindingFlags.Public | BindingFlags.Instance)
                        ?.Invoke(mgr, null);
+        }
+
+        // Gate.Open(doOpen, ...): skip any attempt to CLOSE the penitence gate. Other gates (and
+        // opening this one) are untouched. Keeps a swap from toggling the exit gate shut.
+        internal static bool BlockPenitenceGateClose(object __instance, bool doOpen)
+        {
+            if (doOpen) return true;                                  // opening -> allow
+            var go = (__instance as Component)?.gameObject;
+            if (go != null && go.name.IndexOf("PenitenceGate", StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;                                        // closing the penitence gate -> block
+            return true;
         }
     }
 }
