@@ -8,10 +8,9 @@ This mod is open source!  Check it out at [url=https://github.com/SirCabby/Blasp
 With the mod installed, walking up to a Confessor statue always opens the game's normal [b]choose penitence[/b] menu, so you can:
 [list]
 [*]Switch to any of the three penitences — [b]Bleeding Heart[/b], [b]Unwavering Faith[/b], or [b]True Guilt[/b].
-[*]Pick [b]No Penitence[/b] to clear the one you have.
-[*]Do all of this in [b]True Torment[/b], where the statue would otherwise only let you abandon.
+[*]Do this in [b]True Torment[/b], where the statue would otherwise only let you abandon.
 [/list]
-There are no keybinds and no custom menus — you just use the statue. The change saves like any normal statue choice (rest at a Prie Dieu).
+You always keep a penitence active — the mod deliberately avoids the "abandoned/none" state, because that's what deactivates the statue. If a save is already stuck from a previous abandon, the mod repairs it automatically on level load. There are no keybinds and no custom menus — you just use the statue, and the change saves like any normal statue choice (rest at a Prie Dieu).
 
 [size=5][b]Requirements[/b][/size]
 [list]
@@ -39,7 +38,7 @@ There are no keybinds and no custom menus — you just use the statue. The chang
 [list=1]
 [*]Load your save (any mode, including True Torment).
 [*]Walk up to a [b]Confessor statue[/b] and interact with it as normal.
-[*]The [b]choose penitence[/b] menu opens — pick a penitence, or [b]No Penitence[/b] to clear it.
+[*]The [b]choose penitence[/b] menu opens — pick the penitence you want.
 [*][i]Rest at a Prie Dieu afterwards to save the change.[/i]
 [/list]
 
