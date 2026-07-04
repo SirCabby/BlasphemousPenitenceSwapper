@@ -1,21 +1,22 @@
 [size=6][b]Blasphemous Penitence Swapper[/b][/size]
 
-A lightweight mod that lets you [b]change your active penitence at any time[/b] — including in [b]True Torment[/b] (New Game Plus), where the Confessor statue normally only lets you [i]abandon[/i] a penitence, never pick a new one.
+A lightweight mod that lets you [b]change your penitence at the Confessor statue at any time[/b] — including in [b]True Torment[/b] (New Game Plus), where the statue normally only lets you [i]abandon[/i] the penitence you already have, never switch to a different one.
 
 This mod is open source!  Check it out at [url=https://github.com/SirCabby/BlasphemousPenitenceSwapper]https://github.com/SirCabby/BlasphemousPenitenceSwapper[/url]
 
-[size=5][b]Features[/b][/size]
+[size=5][b]What it does[/b][/size]
+With the mod installed, walking up to a Confessor statue always opens the game's normal [b]choose penitence[/b] menu, so you can:
 [list]
-[*]Switch between all three penitences — [b]Bleeding Heart[/b], [b]Unwavering Faith[/b], [b]True Guilt[/b] — or choose [b]no penitence[/b].
-[*]Works in [b]True Torment[/b], bypassing the statue's abandon-only restriction.
-[*]In-game overlay showing your current penitence.
-[*]The change is permanent once you save (rest at a Prie Dieu).
+[*]Switch to any of the three penitences — [b]Bleeding Heart[/b], [b]Unwavering Faith[/b], or [b]True Guilt[/b].
+[*]Pick [b]No Penitence[/b] to clear the one you have.
+[*]Do all of this in [b]True Torment[/b], where the statue would otherwise only let you abandon.
 [/list]
+There are no keybinds and no custom menus — you just use the statue. The change saves like any normal statue choice (rest at a Prie Dieu).
 
 [size=5][b]Requirements[/b][/size]
 [list]
 [*]Blasphemous
-[*]BepInEx 5.4.x (x64 / Mono) — installed in Step 1 below.
+[*]BepInEx 5.4.x (x64 / Mono) — installed in Step 1 below. It also provides the Harmony library this mod uses.
 [/list]
 
 [size=5][b]Step 1 — Install BepInEx (the mod loader)[/b][/size]
@@ -31,26 +32,22 @@ This mod is open source!  Check it out at [url=https://github.com/SirCabby/Blasp
 [list=1]
 [*]Drop [b]BlasPenitenceSwapper.dll[/b] into the plugins folder:
 [code]...\Blasphemous\BepInEx\plugins\[/code]
-[*]Launch the game and load a save. You'll see [b]Penitence  <name>[/b] in the top-left corner.
+[*]Launch the game and load a save.
 [/list]
 
-[size=5][b]Controls[/b][/size]
-[list]
-[*][b]F4[/b] — show / hide the overlay.
-[*][b]F5[/b] — open / close the swap menu. Use [b]Up/Down[/b] then [b]Enter[/b] to apply, or press [b]1[/b] / [b]2[/b] / [b]3[/b] for a penitence and [b]0[/b] for none. [b]Esc[/b] cancels.
+[size=5][b]How to use it[/b][/size]
+[list=1]
+[*]Load your save (any mode, including True Torment).
+[*]Walk up to a [b]Confessor statue[/b] and interact with it as normal.
+[*]The [b]choose penitence[/b] menu opens — pick a penitence, or [b]No Penitence[/b] to clear it.
+[*][i]Rest at a Prie Dieu afterwards to save the change.[/i]
 [/list]
-[i]After swapping, rest at a Prie Dieu (which saves) to make the change permanent.[/i]
-
-[size=5][b]Changing the keybinds[/b][/size]
-Edit this file (created after the first run with the mod installed) in any text editor:
-[code]...\Blasphemous\BepInEx\config\local.blasphemous.penitenceswapper.cfg[/code]
 
 [size=5][b]Uninstall[/b][/size]
-Delete [b]BlasPenitenceSwapper.dll[/b] from [i]BepInEx\plugins[/i]. Your last-saved penitence stays as-is. To remove the loader as well, delete the BepInEx files you added in Step 1.
+Delete [b]BlasPenitenceSwapper.dll[/b] from [i]BepInEx\plugins[/i]. Your last-saved penitence stays as-is; the statue goes back to its normal behaviour. To remove the loader as well, delete the BepInEx files you added in Step 1.
 
 [size=5][b]Troubleshooting[/b][/size]
 [list]
-[*][b]No overlay?[/b] It only appears while you're actually in a level — not on the main menu or during loading. Press [b]F4[/b] to make sure it's enabled.
-[*][b]Menu won't open?[/b] The swap menu is in-game only; open it after a save is loaded and you're in a level.
+[*][b]Statue still only offers to abandon?[/b] Open [i]BepInEx\LogOutput.log[/i] and look for a line starting with [b][Penitence][/b]. "ready" means the patches applied; a warning means the game's penitence code didn't match (e.g. after a game update).
 [*][b]Nothing happens at all?[/b] Double-check you used BepInEx [b]5.4.x x64 (Mono)[/b], extracted it into the game folder (not a subfolder), and ran the game once before adding the DLL.
 [/list]

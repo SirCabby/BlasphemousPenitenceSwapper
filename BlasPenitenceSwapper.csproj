@@ -29,14 +29,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Reflection + Harmony only: we resolve the game's penitence types by name at runtime
+         (AccessTools), so no reference to Assembly-CSharp is needed to build. -->
     <Reference Include="BepInEx">              <HintPath>$(BepInExCore)\BepInEx.dll</HintPath>               <Private>false</Private></Reference>
-    <Reference Include="Assembly-CSharp">      <HintPath>$(Managed)\Assembly-CSharp.dll</HintPath>          <Private>false</Private></Reference>
+    <Reference Include="0Harmony">             <HintPath>$(BepInExCore)\0Harmony.dll</HintPath>              <Private>false</Private></Reference>
     <Reference Include="UnityEngine">          <HintPath>$(Managed)\UnityEngine.dll</HintPath>              <Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)\UnityEngine.CoreModule.dll</HintPath>    <Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)\UnityEngine.IMGUIModule.dll</HintPath>   <Private>false</Private></Reference>
-    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
-    <!-- If `Input` fails to resolve on build, uncomment the next line: -->
-    <!-- <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference> -->
   </ItemGroup>
 
 </Project>
