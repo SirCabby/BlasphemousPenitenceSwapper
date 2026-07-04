@@ -5,41 +5,43 @@ using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace BlasPenitenceSwapper
 {
     // Blasphemous "swap penitence at the statue" mod.
     //
-    // The Confessor statue is a PlayMaker FSM. The action PenitenceCheckCurrent looks at your
-    // current penitence and branches:
-    //   - no penitence  -> fires noPenitenceActive  -> the statue opens the CHOOSE widget
-    //   - has penitence -> fires penitencePExActive -> the statue opens the ABANDON widget
-    // In True Torment (New Game Plus) you carry a penitence in, so the statue only ever offers to
-    // abandon it - never to switch.
+    // The Confessor statue (in True Torment: object ACT_PENITENCE_OBJECT, scene d17z01s05) is a
+    // PlayMaker FSM gated by EventManager flags. Once you've resolved the penitence-selection
+    // event, the game sets PENITENCE_EVENT_FINISHED = true (and PENITENCE_PENITENCE = true), and
+    // the statue goes inert - it can't be reopened, even though the interactable isn't "consumed"
+    // and you still have a penitence. A brand-new save has those flags false and an available
+    // statue that offers the CHOOSE menu.
     //
-    // Key rule (found by testing): the statue must always have a penitence to work with. If you
-    // *abandon* a penitence, that penitence keeps an Abandoned=true marker and you're left with
-    // none - and in that state the statue deactivates and can't be reopened. Swapping must never
-    // pass through that abandoned/none state.
+    // If you additionally *abandon* a penitence, that penitence keeps an Abandoned=true marker and
+    // you're left with none; the statue must always have a penitence to work with.
     //
-    // So the mod:
+    // The mod, using only the game's own code:
     //
-    //  A) Harmony-patches PenitenceCheckCurrent.OnEnter: when a penitence is active, fire
-    //     noPenitenceActive instead, so the statue opens the reusable CHOOSE widget (pick
-    //     PE01/PE02/PE03) rather than the abandon widget. The widget's buttons call the game's
-    //     real Core.PenitenceManager.ActivatePExx(), which swaps without ever marking anything
-    //     abandoned. (We deliberately do NOT turn the widget's "No Penitence" button into a real
-    //     removal - leaving it a harmless no-op keeps you from bricking the statue.)
+    //  A) Runtime keeper (once per level load, in a gameplay level):
+    //     - Reset PENITENCE_EVENT_FINISHED / PENITENCE_PENITENCE / PENITENCE_NO_PENITENCE to false,
+    //       so the statue is treated as "not yet resolved" and stays available. Your current
+    //       penitence is left ACTIVE - only the event flags change.
+    //     - Clear any Abandoned marker on the three penitences, and if that left you with none,
+    //       re-activate the one that was abandoned, so the statue always has a penitence to swap.
+    //     - Un-consume / reactivate any penitence-statue interactable a stuck save had disabled.
     //
-    //  B) Runtime keeper: once per level load, clear any Abandoned marker on the three penitences
-    //     and, if you've been left with no penitence because one was abandoned, re-activate it.
-    //     This repairs a save that's already stuck (e.g. abandoned in True Torment before the mod)
-    //     and guarantees the statue always has a penitence to swap. A brand-new save that has
-    //     simply never chosen is left untouched.
+    //  B) Harmony patch PenitenceCheckCurrent.OnEnter: when a penitence is active, fire the
+    //     action's noPenitenceActive event so the statue opens the CHOOSE menu (swap) instead of
+    //     the abandon-only menu. Scoped so unrelated FSMs are untouched. (The choose menu's
+    //     "No Penitence" button is deliberately left a harmless no-op - removing your penitence is
+    //     what bricks the statue.)
     //
-    // Nothing is bound to a key and there is no custom UI - you just use the statue. Changes
-    // persist on the next save, exactly as choosing a penitence always did.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.2.0")]
+    // Note on timing: the statue's FSM reads the flags when its scene loads. If you load a save
+    // while standing in the statue's room, it may still look disabled on that first load (the mod
+    // resets the flags a moment later). Step to an adjacent room and back and it will be lit; from
+    // then on it stays available. Rest at a Prie Dieu to save a swap.
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.3.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -47,11 +49,15 @@ namespace BlasPenitenceSwapper
         const string PenitentName     = "Gameplay.GameControllers.Penitent.Penitent";
         const string InteractableName = "Tools.Level.Interactable";
 
+        // The per-save "penitence decision already made" flags. Clearing them returns the statue
+        // to the same available state a brand-new save is in, without touching the active penitence.
+        static readonly string[] DecisionFlags = { "PENITENCE_EVENT_FINISHED", "PENITENCE_PENITENCE", "PENITENCE_NO_PENITENCE" };
+
         internal static ManualLogSource L;
 
         Type penitentType, interactableType;
-        PropertyInfo pCorePenitenceMgr, pConsumed;
-        MethodInfo mGetAll, mGetCurrent, mActivateById;
+        PropertyInfo pCoreEvents, pCorePenitenceMgr, pConsumed;
+        MethodInfo mSetFlag, mGetFlag, mGetAll, mGetCurrent, mActivateById;
 
         float pollAccum;
         string lastScene;
@@ -60,48 +66,70 @@ namespace BlasPenitenceSwapper
         {
             L = Logger;
 
-            // ---- A) Harmony patch: statue offers "choose" instead of "abandon" ----
+            // ---- B) Harmony patch: statue offers "choose" instead of "abandon" ----
             var harmony = new Harmony("local.blasphemous.penitenceswapper");
             int patched = TryPatch(harmony, CheckActionName + ":OnEnter",
                                     nameof(Patches.ForceChooseWhenPenitenceActive));
 
-            // ---- B) runtime keeper plumbing ---------------------------------------
+            // ---- A) runtime keeper plumbing ---------------------------------------
             penitentType    = AccessTools.TypeByName(PenitentName);
             interactableType = AccessTools.TypeByName(InteractableName);
             var coreType = AccessTools.TypeByName(CoreName);
-            pCorePenitenceMgr = coreType?.GetProperty("PenitenceManager", BindingFlags.Public | BindingFlags.Static);
+            var pub = BindingFlags.Public | BindingFlags.Static;
+            var ip  = BindingFlags.Public | BindingFlags.Instance;
+
+            pCoreEvents = coreType?.GetProperty("Events", pub);
+            var evMgrType = pCoreEvents?.PropertyType;
+            mSetFlag = evMgrType?.GetMethod("SetFlag", new[] { typeof(string), typeof(bool), typeof(bool) });
+            mGetFlag = evMgrType?.GetMethod("GetFlag", new[] { typeof(string) });
+
+            pCorePenitenceMgr = coreType?.GetProperty("PenitenceManager", pub);
             var mgrType = pCorePenitenceMgr?.PropertyType;
-            var ip = BindingFlags.Public | BindingFlags.Instance;
             mGetAll       = mgrType?.GetMethod("GetAllPenitences", ip, null, Type.EmptyTypes, null);
             mGetCurrent   = mgrType?.GetMethod("GetCurrentPenitence", ip, null, Type.EmptyTypes, null);
             mActivateById = mgrType?.GetMethod("ActivatePenitence", ip, null, new[] { typeof(string) }, null);
-            if (interactableType != null)
-                pConsumed = interactableType.GetProperty("Consumed", ip);
 
-            bool keeperOk = mGetAll != null && mGetCurrent != null && mActivateById != null;
-            L.LogInfo($"[Penitence] v1.2 ready. statuePatch={patched == 1}  keeper={keeperOk}  penitent={penitentType != null}. " +
+            if (interactableType != null) pConsumed = interactableType.GetProperty("Consumed", ip);
+
+            bool flagsOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
+            L.LogInfo($"[Penitence] v1.3 ready. statuePatch={patched == 1}  flags={flagsOk}  penitent={penitentType != null}. " +
                       "The Confessor statue now lets you swap penitence, including in True Torment.");
-            if (patched != 1 || !keeperOk)
+            if (patched != 1 || !flagsOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; swapping may be partial.");
         }
 
-        // Once per level load, while in a gameplay level, make sure we're never stuck in the
-        // abandoned/none state that deactivates the statue.
+        // Once per level load, while in a gameplay level, keep the statue available and never let
+        // us get stuck in the abandoned/none state.
         void Update()
         {
             pollAccum += Time.unscaledDeltaTime;
             if (pollAccum < 0.5f) return;
             pollAccum = 0f;
 
-            object penitent = SafeGet(() => penitentType == null ? null : UnityEngine.Object.FindObjectOfType(penitentType));
-            if (penitent == null) return;                      // not in a gameplay level yet
+            if (penitentType == null || SafeGet(() => UnityEngine.Object.FindObjectOfType(penitentType)) == null)
+                return;                                        // not in a gameplay level yet
 
-            string scene = (penitent as Component)?.gameObject.scene.name ?? "";
+            string scene = SceneManager.GetActiveScene().name;
             if (scene == lastScene) return;                    // already handled this level
             lastScene = scene;
 
+            ResetDecisionFlags(scene);
             KeepPenitence(scene);
             ReenablePenitenceInteractables(scene);
+        }
+
+        // Put the "penitence decision" flags back to their fresh/unresolved values so the statue
+        // stays available. Only writes a flag that's actually set; the active penitence is untouched.
+        void ResetDecisionFlags(string scene)
+        {
+            object events = SafeGet(() => pCoreEvents?.GetValue(null, null));
+            if (events == null || mSetFlag == null || mGetFlag == null) return;
+            foreach (var flag in DecisionFlags)
+            {
+                if (!(SafeGet(() => mGetFlag.Invoke(events, new object[] { flag })) is bool cur) || !cur) continue;
+                SafeInvoke(() => mSetFlag.Invoke(events, new object[] { flag, false, false }));
+                L.LogInfo($"[Penitence] reset flag '{flag}' -> false to keep the statue available ({scene}).");
+            }
         }
 
         // Clear Abandoned markers; if that left us with no penitence, re-activate the one that was
@@ -118,29 +146,25 @@ namespace BlasPenitenceSwapper
             {
                 if (p == null) continue;
                 var abProp = p.GetType().GetProperty("Abandoned", BindingFlags.Public | BindingFlags.Instance);
-                if (abProp == null) continue;
-                if (!(SafeGet(() => abProp.GetValue(p, null)) is bool ab) || !ab) continue;
+                if (abProp == null || !(SafeGet(() => abProp.GetValue(p, null)) is bool ab) || !ab) continue;
 
                 SafeInvoke(() => abProp.SetValue(p, false, null));
                 abandonedId = SafeGet(() => p.GetType().GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)
                                              ?.GetValue(p, null)) as string;
                 L.LogInfo($"[Penitence] cleared 'abandoned' marker on {abandonedId ?? "?"} ({scene}).");
             }
-            if (abandonedId == null) return;                   // nothing was abandoned; leave as-is
+            if (abandonedId == null) return;                   // nothing was abandoned
 
             object current = mGetCurrent == null ? null : SafeGet(() => mGetCurrent.Invoke(mgr, null));
             if (current != null) return;                       // already have a penitence; keep it
+            if (mActivateById == null) return;
 
-            if (mActivateById != null)
-            {
-                string id = abandonedId;
-                SafeInvoke(() => mActivateById.Invoke(mgr, new object[] { id }));
-                L.LogInfo($"[Penitence] no active penitence; re-activated {id} so the statue stays usable. Swap it at the statue.");
-            }
+            string id = abandonedId;
+            SafeInvoke(() => mActivateById.Invoke(mgr, new object[] { id }));
+            L.LogInfo($"[Penitence] no active penitence; re-activated {id} so the statue stays usable ({scene}).");
         }
 
-        // Belt-and-braces: if a penitence statue in this scene got consumed/deactivated on a stuck
-        // save, un-consume and reactivate it so it can be used again.
+        // Belt-and-braces: un-consume / reactivate any penitence statue a stuck save disabled.
         void ReenablePenitenceInteractables(string scene)
         {
             if (interactableType == null) return;
@@ -184,9 +208,6 @@ namespace BlasPenitenceSwapper
         // abandon-only widget. Fire the action's own "noPenitenceActive" event instead so it
         // branches to the CHOOSE widget - the native, reusable "pick a penitence" flow, which
         // swaps via ActivatePExx() without ever marking a penitence abandoned.
-        //
-        // Bails out (runs original) unless a penitence is active and this action wires the
-        // no-penitence branch, so unrelated FSMs are never affected.
         internal static bool ForceChooseWhenPenitenceActive(object __instance)
         {
             try
@@ -201,7 +222,7 @@ namespace BlasPenitenceSwapper
                 object fsm = t.GetProperty("Fsm", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
                               ?.GetValue(__instance, null);
                 var raise = fsm?.GetType().GetMethod("Event", new[] { noPenitenceEvent.GetType() });
-                if (raise == null) return true;                // couldn't drive the FSM; fall back to vanilla
+                if (raise == null) return true;
 
                 raise.Invoke(fsm, new[] { noPenitenceEvent });
                 t.GetMethod("Finish", BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
