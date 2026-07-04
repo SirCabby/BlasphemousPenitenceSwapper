@@ -16,54 +16,56 @@ penitence** menu so you can switch to any of the three. You always keep a penite
 
 ## How it works (discovered)
 
-The Confessor statue is a PlayMaker FSM. `PenitenceCheckCurrent` checks your current penitence
-and branches:
+The Confessor penitence statue (in True Torment it's the object `ACT_PENITENCE_OBJECT` in scene
+`d17z01s05`) is a PlayMaker FSM gated by **EventManager flags**. Once you resolve the
+penitence-selection event, the game sets **`PENITENCE_EVENT_FINISHED = true`** (and
+`PENITENCE_PENITENCE = true`) and the statue goes **inert** — it can't be reopened, even though
+the interactable isn't "consumed" and you still have a penitence. A brand-new save has those flags
+`false` and an available statue that opens the **choose** menu. That flag is the True Torment
+lock, and it stays set on the save, which is why a game that already used the statue loads with it
+still disabled.
 
-- **no penitence** → opens the **choose** widget (pick PE01 / PE02 / PE03)
-- **has a penitence** → opens the **abandon** widget (give up the one you have — nothing else)
-
-That second branch is the lock: once you've committed to a penitence, the statue only offers to
-drop it, and in True Torment you can never re-pick one.
-
-### The abandoned trap
-
-The statue must always have a penitence to work with. If you **abandon** a penitence, that
-penitence keeps an `Abandoned = true` marker and you're left with **none** — and in that state
-the statue **deactivates and can't be reopened**. So swapping must never pass through the
-abandoned/none state.
+Separately, when the statue *is* available it branches on `PenitenceCheckCurrent`: no penitence →
+choose menu; has a penitence → abandon-only menu. And if you ever **abandon** a penitence you're
+left with none (plus an `Abandoned = true` marker) — another state the statue won't operate in.
 
 ### What the mod does
 
 It changes **no game files**, only in-memory behaviour while running:
 
-1. **Harmony patch — `PenitenceCheckCurrent.OnEnter`.** When a penitence is active, the mod
-   raises the action's own `noPenitenceActive` event, so the statue opens the *choose* menu
-   instead of the abandon menu. This reuses the game's native first-time-selection path (which
-   leaves the statue reusable), and the menu's buttons call the real
+1. **Runtime keeper (once per level load).**
+   - Resets `PENITENCE_EVENT_FINISHED` / `PENITENCE_PENITENCE` / `PENITENCE_NO_PENITENCE` to
+     `false`, so the statue is treated as "not yet resolved" and stays **available**. Your current
+     penitence is left **active** — only the event flags change.
+   - Clears any `Abandoned` marker on the three penitences, and if that left you with none,
+     re-activates the one that was abandoned, so the statue always has a penitence to swap.
+   - Un-consumes / reactivates any penitence-statue object a stuck save had disabled.
+
+   A brand-new save that has simply never used the statue is left untouched (its flags are already
+   `false`).
+
+2. **Harmony patch — `PenitenceCheckCurrent.OnEnter`.** When a penitence is active, the mod raises
+   the action's own `noPenitenceActive` event so the available statue opens the *choose* menu (a
+   swap) instead of the abandon-only menu. The menu's buttons call the real
    `Core.PenitenceManager.ActivatePExx()` — a direct swap that never marks anything abandoned.
-   It's scoped to only act when a penitence is active *and* the action wires the no-penitence
-   branch, so any other FSM that uses `PenitenceCheckCurrent` is untouched.
+   Scoped so other FSMs are untouched.
 
-   > The choose menu still has a "No Penitence" button. The mod intentionally leaves it a
-   > harmless no-op (it keeps your current penitence) rather than making it a real removal —
-   > removing your penitence is exactly what bricks the statue.
-
-2. **Runtime keeper (once per level load).** Clears any `Abandoned` marker on the three
-   penitences, and if that left you with none because one had been abandoned, re-activates it.
-   This repairs a save that's already stuck (e.g. you abandoned in True Torment before installing
-   the mod) and guarantees the statue always has a penitence to swap. A brand-new save that has
-   simply never chosen a penitence is left untouched. It also un-consumes/reactivates any
-   penitence-statue object that a stuck save had disabled.
+   > The choose menu still has a "No Penitence" button. The mod leaves it a harmless no-op (it
+   > keeps your current penitence) rather than a real removal — removing your penitence is exactly
+   > what bricks the statue.
 
 Changes are written by the game itself and serialized on the next save — so **rest at a Prie Dieu
-to make a swap permanent**, exactly like choosing a penitence has always worked.
+to make a swap permanent**. There's no custom UI and nothing bound to a key: you just use the
+statue.
 
-There's no custom UI and nothing bound to a key: you just use the statue.
+> **Timing:** the statue's FSM reads those flags when its scene loads. If you load a save while
+> standing in the statue's room, it may still look disabled on that first load (the mod resets the
+> flags a moment later). Step to an adjacent room and back and it will be lit; from then on it
+> stays available.
 
 > Earlier versions tried redirecting `UIController.ShowAbandonPenitenceWidget` to the choose
-> widget. That kept the FSM on its *abandon* branch, whose "after abandoning" exit consumes/dims
-> the statue — so it couldn't be reopened. Driving the choose branch (and keeping a penitence
-> active) avoids that.
+> widget. That kept the FSM on its *abandon* branch, whose exit consumes/dims the statue.
+> Resetting the gating flag (and keeping a penitence active) is what actually re-enables it.
 
 ## Build & install
 
@@ -76,12 +78,13 @@ There's no custom UI and nothing bound to a key: you just use the statue.
 
 ## Usage
 
-1. Load your save (any mode, including True Torment). If the statue was stuck from an earlier
-   abandon, change level once — the keeper repairs the penitence state on level load.
-2. Walk up to a **Confessor statue** and interact with it as normal.
+1. Load your save (any mode, including True Torment). If the statue was stuck (disabled) from
+   earlier use, change level once so the keeper resets the gating flags — see the timing note
+   above; if it's still dim on the room you loaded into, step out and back.
+2. Walk up to the **Confessor penitence statue** and interact with it as normal.
 3. The **choose penitence** menu opens. Pick PE01 / PE02 / PE03.
 4. **Rest at a Prie Dieu** afterwards to save the change.
 
-On startup the BepInEx console logs `[Penitence] v1.2 ready ...`. If it logs a warning instead,
-the game's penitence code didn't match what the mod expects (e.g. after a game update). The
-keeper also logs when it clears an abandoned marker or re-activates a penitence.
+On startup the BepInEx console logs `[Penitence] v1.3 ready ...`. If it logs a warning instead,
+the game's penitence code didn't match what the mod expects (e.g. after a game update). The keeper
+also logs each time it resets a flag, clears an abandoned marker, or re-activates a penitence.
