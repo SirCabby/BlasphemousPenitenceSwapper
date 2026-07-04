@@ -29,8 +29,15 @@ namespace BlasPenitenceSwapper
     //   3) Keeps PENITENCE_EVENT_FINISHED / PENITENCE_PENITENCE / PENITENCE_NO_PENITENCE at false,
     //      so the statue stays "unresolved" (idles in Wait for event) and its menu is the CHOOSE
     //      (swap) menu. Your active penitence is never removed.
+    //   4) Block the penitence exit gate from ever closing (Harmony on Gate.Open), so the statue's
+    //      post-choice "Open door" toggle can't shut you in.
     //   Plus: clear any Abandoned marker / re-activate so a penitence stays active (repairs stuck
-    //   saves), and a Harmony patch on PenitenceCheckCurrent for the non-NG+ statue path.
+    //   saves).
+    //
+    // NOTE: the choose-vs-abandon menu is driven purely by the PENITENCE_PENITENCE flag above; the
+    // statue does NOT use the PenitenceCheckCurrent action. We must not patch PenitenceCheckCurrent -
+    // the game's ENDING uses it to pick which penitence skin to unlock, so overriding it there stops
+    // the completion skin reward. (An earlier version patched it and broke exactly that.)
     //
     // Walk up to the statue and choose whenever you like; rest at a Prie Dieu to save the swap.
     //
@@ -40,7 +47,6 @@ namespace BlasPenitenceSwapper
     [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.10.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
-        const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
         const string CoreName         = "Framework.Managers.Core";
         const string PenitentName     = "Gameplay.GameControllers.Penitent.Penitent";
         const string InteractableName = "Tools.Level.Interactable";
