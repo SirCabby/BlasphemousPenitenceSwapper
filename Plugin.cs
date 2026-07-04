@@ -33,7 +33,11 @@ namespace BlasPenitenceSwapper
     //   saves), and a Harmony patch on PenitenceCheckCurrent for the non-NG+ statue path.
     //
     // Walk up to the statue and choose whenever you like; rest at a Prie Dieu to save the swap.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.8.0")]
+    //
+    // Scope: the entire mod only acts in True Torment (New Game Plus), detected via
+    // Core.GameModeManager.CheckGameModeActive("NEW_GAME_PLUS"). In a regular New Game the
+    // penitence statue is meant to stay dormant, so everything here is left vanilla.
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.9.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -59,6 +63,26 @@ namespace BlasPenitenceSwapper
         object statueFsm;          // cached PlayMakerFSM on the statue, per scene
         GameObject triggerGo;      // cached PenitenceGateTrigger, per scene
         bool loggedActivate;
+
+        // True Torment (New Game Plus) detection - the whole mod is scoped to it; in a regular New
+        // Game the penitence statue is meant to stay dormant, so we leave everything vanilla.
+        static PropertyInfo sCoreGameMode;
+        static MethodInfo sCheckGameMode;
+        static bool gameModeResolved;
+
+        internal static bool IsTrueTorment()
+        {
+            if (!gameModeResolved)
+            {
+                gameModeResolved = true;
+                var coreType = AccessTools.TypeByName(CoreName);
+                sCoreGameMode = coreType?.GetProperty("GameModeManager", BindingFlags.Public | BindingFlags.Static);
+                sCheckGameMode = sCoreGameMode?.PropertyType?.GetMethod("CheckGameModeActive", new[] { typeof(string) });
+            }
+            object gm = SafeGet(() => sCoreGameMode?.GetValue(null, null));
+            if (gm == null || sCheckGameMode == null) return false;
+            return SafeGet(() => sCheckGameMode.Invoke(gm, new object[] { "NEW_GAME_PLUS" })) is bool b && b;
+        }
 
         void Awake()
         {
@@ -98,7 +122,7 @@ namespace BlasPenitenceSwapper
 
             bool coreOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
             bool fsmOk  = fsmType != null && pActiveState != null && mSendEvent != null;
-            L.LogInfo($"[Penitence] v1.8 ready. patches={patched}/2  flags={coreOk}  fsm={fsmOk}. " +
+            L.LogInfo($"[Penitence] v1.9 ready (True Torment only). patches={patched}/2  flags={coreOk}  fsm={fsmOk}. " +
                       "Statue stays lit; exit gate never closes or forces a choice.");
             if (patched != 2 || !coreOk || !fsmOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; behaviour may be partial.");
@@ -112,6 +136,9 @@ namespace BlasPenitenceSwapper
 
             if (penitentType == null || SafeGet(() => UnityEngine.Object.FindObjectOfType(penitentType)) == null)
                 return;
+
+            // Only touch the penitence statue in True Torment; a regular New Game is left vanilla.
+            if (!IsTrueTorment()) { lastScene = null; return; }
 
             string scene = SceneManager.GetActiveScene().name;
             if (scene != lastScene)
@@ -256,6 +283,7 @@ namespace BlasPenitenceSwapper
         {
             try
             {
+                if (!PenitenceSwapper.IsTrueTorment()) return true;   // regular New Game -> vanilla statue
                 if (CurrentPenitence() == null) return true;
                 var t = __instance.GetType();
                 object noPenitenceEvent = t.GetField("noPenitenceActive", BindingFlags.Public | BindingFlags.Instance)
@@ -291,6 +319,7 @@ namespace BlasPenitenceSwapper
         internal static bool BlockPenitenceGateClose(object __instance, bool doOpen)
         {
             if (doOpen) return true;                                  // opening -> allow
+            if (!PenitenceSwapper.IsTrueTorment()) return true;      // only hold the gate open in True Torment
             var go = (__instance as Component)?.gameObject;
             if (go != null && go.name.IndexOf("PenitenceGate", StringComparison.OrdinalIgnoreCase) >= 0)
                 return false;                                        // closing the penitence gate -> block
