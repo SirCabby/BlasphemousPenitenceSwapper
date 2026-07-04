@@ -25,13 +25,22 @@ and branches:
 That second branch is the lock: once you've committed to a penitence, the statue only offers to
 drop it, and in True Torment you can never re-pick one.
 
-Both widgets are opened through `Gameplay.UI.UIController`. This mod applies two small Harmony
-patches — it changes **no game files**, only in-memory behaviour while running:
+This mod applies two small Harmony patches — it changes **no game files**, only in-memory
+behaviour while running:
 
-1. **`UIController.ShowAbandonPenitenceWidget` → redirected to `ShowChoosePenitenceWidget`.**
-   The statue now always opens the *choose* menu, even when a penitence is active. The menu's
-   own buttons call the game's real `Core.PenitenceManager.ActivatePExx()`, so the swap is done
-   entirely by native code and persists like any normal statue choice.
+1. **`PenitenceCheckCurrent.OnEnter` → take the *choose* branch even when a penitence is
+   active.** When you already have a penitence, the mod raises the action's own
+   `noPenitenceActive` event, so the statue opens the *choose* menu instead of the abandon menu.
+   This reuses the game's native first-time-selection path (which leaves the statue reusable),
+   and the menu's own buttons call the real `Core.PenitenceManager.ActivatePExx()`. It's scoped
+   to only act when a penitence is active *and* the action actually wires the no-penitence
+   branch, so any other FSM that uses `PenitenceCheckCurrent` is left untouched.
+
+   > An earlier version instead redirected `UIController.ShowAbandonPenitenceWidget` to the
+   > choose widget. That worked, but it kept the FSM on its *abandon* branch, whose "after
+   > abandoning" exit consumes/dims the statue — so it couldn't be reopened. Driving the choose
+   > branch avoids that.
+
 2. **`ChoosePenitenceWidget.ContinueWithNoPenitenceAndClose` → also clears the current
    penitence.** So picking "No Penitence" at the statue truly removes it. This is a no-op during
    a normal first-time selection (there's nothing active to clear).
