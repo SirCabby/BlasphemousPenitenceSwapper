@@ -1,16 +1,25 @@
 [size=6][b]Blasphemous Penitence Swapper[/b][/size]
 
-A lightweight mod that lets you [b]change your penitence at the Confessor statue at any time[/b] — including in [b]True Torment[/b] (New Game Plus), where the statue normally only lets you [i]abandon[/i] the penitence you already have, never switch to a different one.
+A lightweight mod for [b]True Torment[/b] (New Game Plus) that lets you [b]freely change your penitence[/b] at the penitence statue — as often as you like. Normally, once you begin True Torment your penitence is locked in and the statue only ever lets you [i]abandon[/i] it. This mod turns that statue into a proper "swap" station.
 
 This mod is open source!  Check it out at [url=https://github.com/SirCabby/BlasphemousPenitenceSwapper]https://github.com/SirCabby/BlasphemousPenitenceSwapper[/url]
 
 [size=5][b]What it does[/b][/size]
-With the mod installed, walking up to a Confessor statue always opens the game's normal [b]choose penitence[/b] menu, so you can:
+In [b]True Torment[/b], the penitence statue is [b]always lit and ready[/b]. Walk up to it and the game's normal [b]choose penitence[/b] menu opens, so you can switch between:
 [list]
-[*]Switch to any of the three penitences — [b]Bleeding Heart[/b], [b]Unwavering Faith[/b], or [b]True Guilt[/b].
-[*]Do this in [b]True Torment[/b], where the statue would otherwise only let you abandon.
+[*][b]Penitence of the Bleeding Heart[/b] (PE01)
+[*][b]Penitence of the Unwavering Faith[/b] (PE02)
+[*][b]Penitence of the True Guilt[/b] (PE03)
 [/list]
-You always keep a penitence active — the mod deliberately avoids the "abandoned/none" state, because that's what deactivates the statue. If a save is already stuck from a previous abandon, the mod repairs it automatically on level load. There are no keybinds and no custom menus — you just use the statue, and the change saves like any normal statue choice (rest at a Prie Dieu).
+[list]
+[*][b]Swap as often as you want[/b] — no need to leave and re-enter the room.
+[*][b]No forced choice[/b] — the gate never closes behind you and you're never trapped into picking one.
+[*]The change saves like any normal penitence choice — just [b]rest at a Prie Dieu[/b] afterwards.
+[/list]
+There are no keybinds and no custom menus — you just use the statue.
+
+[size=5][b]Important: True Torment only[/b][/size]
+This mod only does anything in [b]True Torment / New Game Plus[/b]. In a regular New Game the penitence statue is meant to stay dormant, so the mod deliberately leaves it — and everything else — completely vanilla. Nothing to toggle; it detects the mode for you.
 
 [size=5][b]Requirements[/b][/size]
 [list]
@@ -31,22 +40,29 @@ You always keep a penitence active — the mod deliberately avoids the "abandone
 [list=1]
 [*]Drop [b]BlasPenitenceSwapper.dll[/b] into the plugins folder:
 [code]...\Blasphemous\BepInEx\plugins\[/code]
-[*]Launch the game and load a save.
+[*]Launch the game and load your [b]True Torment[/b] save.
 [/list]
 
 [size=5][b]How to use it[/b][/size]
 [list=1]
-[*]Load your save (any mode, including True Torment).
-[*]Walk up to a [b]Confessor statue[/b] and interact with it as normal.
-[*]The [b]choose penitence[/b] menu opens — pick the penitence you want.
-[*][i]Rest at a Prie Dieu afterwards to save the change.[/i]
+[*]Load a [b]True Torment[/b] save.
+[*]Go to the penitence statue and interact with it — it's lit and ready.
+[*]The [b]choose penitence[/b] menu opens. Pick the penitence you want.
+[*][i]Rest at a Prie Dieu afterwards to make the change permanent.[/i]
+[*]Come back and swap again any time — the statue stays open for business.
 [/list]
 
 [size=5][b]Uninstall[/b][/size]
-Delete [b]BlasPenitenceSwapper.dll[/b] from [i]BepInEx\plugins[/i]. Your last-saved penitence stays as-is; the statue goes back to its normal behaviour. To remove the loader as well, delete the BepInEx files you added in Step 1.
+Delete [b]BlasPenitenceSwapper.dll[/b] from [i]BepInEx\plugins[/i]. Your last-saved penitence stays as-is and the statue returns to its normal behaviour. To remove the loader as well, delete the BepInEx files you added in Step 1.
 
 [size=5][b]Troubleshooting[/b][/size]
 [list]
-[*][b]Statue still only offers to abandon?[/b] Open [i]BepInEx\LogOutput.log[/i] and look for a line starting with [b][Penitence][/b]. "ready" means the patches applied; a warning means the game's penitence code didn't match (e.g. after a game update).
-[*][b]Nothing happens at all?[/b] Double-check you used BepInEx [b]5.4.x x64 (Mono)[/b], extracted it into the game folder (not a subfolder), and ran the game once before adding the DLL.
+[*][b]Statue isn't lit / nothing happens?[/b] Make sure you're in [b]True Torment[/b] (this mod does nothing in a regular New Game). Then open [i]BepInEx\LogOutput.log[/i] and look for [b][Penitence] v1.9 ready (True Torment only). patches=2/2[/b]. A warning there means the game's penitence code didn't match what the mod expects (e.g. after a game update).
+[*][b]Nothing loads at all?[/b] Double-check you used BepInEx [b]5.4.x x64 (Mono)[/b], extracted it into the game folder (not a subfolder), and ran the game once before adding the DLL.
+[/list]
+
+[size=5][b]Compatibility & safety[/b][/size]
+[list]
+[*]The mod changes [b]no game files[/b] — it only adjusts behaviour in memory while the game runs, using the game's own penitence code. Removing the DLL fully reverts it.
+[*]Everything is scoped to the True Torment penitence room, so it won't interfere with the rest of the game.
 [/list]
