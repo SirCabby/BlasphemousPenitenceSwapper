@@ -41,7 +41,7 @@ namespace BlasPenitenceSwapper
     // while standing in the statue's room, it may still look disabled on that first load (the mod
     // resets the flags a moment later). Step to an adjacent room and back and it will be lit; from
     // then on it stays available. Rest at a Prie Dieu to save a swap.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.3.0")]
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.4.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CheckActionName  = "Tools.Playmaker2.Action.PenitenceCheckCurrent";
@@ -55,9 +55,14 @@ namespace BlasPenitenceSwapper
 
         internal static ManualLogSource L;
 
-        Type penitentType, interactableType;
-        PropertyInfo pCoreEvents, pCorePenitenceMgr, pConsumed;
+        Type penitentType, interactableType, fsmType, gateType;
+        PropertyInfo pCoreEvents, pCorePenitenceMgr, pConsumed, pFsmName, pActiveState, pGateLocked;
+        FieldInfo fGateOpen;
         MethodInfo mSetFlag, mGetFlag, mGetAll, mGetCurrent, mActivateById;
+
+        // Diagnostic: map the statue/gate scene once so the wiring can be decoupled precisely.
+        static readonly string[] DumpKeywords = { "penitence", "gate", "confessor", "kneel", "guilt", "blocker", "trigger", "exit", "door" };
+        readonly System.Collections.Generic.HashSet<string> dumpedScenes = new System.Collections.Generic.HashSet<string>();
 
         float pollAccum;
         string lastScene;
@@ -91,8 +96,16 @@ namespace BlasPenitenceSwapper
 
             if (interactableType != null) pConsumed = interactableType.GetProperty("Consumed", ip);
 
+            // Diagnostic reflection: PlayMakerFSM state + Gate open/lock.
+            fsmType = AccessTools.TypeByName("PlayMakerFSM");
+            pFsmName     = fsmType?.GetProperty("FsmName", ip);
+            pActiveState = fsmType?.GetProperty("ActiveStateName", ip);
+            gateType = AccessTools.TypeByName("Tools.Level.Actionables.Gate");
+            pGateLocked = gateType?.GetProperty("Locked", ip);
+            fGateOpen   = gateType?.GetField("open", BindingFlags.NonPublic | BindingFlags.Instance);
+
             bool flagsOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
-            L.LogInfo($"[Penitence] v1.3 ready. statuePatch={patched == 1}  flags={flagsOk}  penitent={penitentType != null}. " +
+            L.LogInfo($"[Penitence] v1.4 ready (diagnostic: logs the statue/gate scene map). statuePatch={patched == 1}  flags={flagsOk}  penitent={penitentType != null}. " +
                       "The Confessor statue now lets you swap penitence, including in True Torment.");
             if (patched != 1 || !flagsOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; swapping may be partial.");
@@ -113,9 +126,79 @@ namespace BlasPenitenceSwapper
             if (scene == lastScene) return;                    // already handled this level
             lastScene = scene;
 
+            DumpPenitenceScene(scene);                         // diagnostic: map the statue/gate wiring
             ResetDecisionFlags(scene);
             KeepPenitence(scene);
             ReenablePenitenceInteractables(scene);
+        }
+
+        // Diagnostic (once per scene): if this scene holds the penitence statue, log every
+        // penitence/gate/trigger object with its live PlayMaker FSM state, so the statue and the
+        // forced-choice gate can be told apart and decoupled in a follow-up.
+        void DumpPenitenceScene(string scene)
+        {
+            if (interactableType == null || dumpedScenes.Contains(scene)) return;
+            var interactables = SafeGet(() => Resources.FindObjectsOfTypeAll(interactableType)) as UnityEngine.Object[];
+            bool hasPenitence = false;
+            if (interactables != null)
+                foreach (var o in interactables)
+                {
+                    var go = (o as Component)?.gameObject;
+                    if (go != null && go.scene.name == scene &&
+                        go.name.IndexOf("penitence", StringComparison.OrdinalIgnoreCase) >= 0) { hasPenitence = true; break; }
+                }
+            if (!hasPenitence) return;                         // not the statue scene; don't spam
+            dumpedScenes.Add(scene);
+
+            L.LogInfo($"[Penitence][MAP] ==== scene {scene}: penitence/gate/trigger objects ====");
+            int lines = 0;
+
+            // Interactables + Gates (state fields)
+            void DumpComp(UnityEngine.Object[] arr, Func<object, string> fields)
+            {
+                if (arr == null) return;
+                foreach (var o in arr)
+                {
+                    if (lines >= 60) return;
+                    var go = (o as Component)?.gameObject;
+                    if (go == null || go.scene.name != scene) continue;
+                    string n = go.name;
+                    if (!Matches(n)) continue;
+                    L.LogInfo($"[Penitence][MAP]   {o.GetType().Name} '{n}' active={go.activeInHierarchy} {fields(o)}");
+                    lines++;
+                }
+            }
+            DumpComp(SafeGet(() => Resources.FindObjectsOfTypeAll(interactableType)) as UnityEngine.Object[],
+                     o => $"Consumed={SafeGet(() => pConsumed?.GetValue(o, null))} enabled={(o as Behaviour)?.enabled}");
+            if (gateType != null)
+                DumpComp(SafeGet(() => Resources.FindObjectsOfTypeAll(gateType)) as UnityEngine.Object[],
+                         o => $"open={SafeGet(() => fGateOpen?.GetValue(o))} Locked={SafeGet(() => pGateLocked?.GetValue(o, null))}");
+
+            // PlayMaker FSMs (name + current state) - the real logic
+            if (fsmType != null)
+            {
+                var fsms = SafeGet(() => Resources.FindObjectsOfTypeAll(fsmType)) as UnityEngine.Object[];
+                if (fsms != null)
+                    foreach (var f in fsms)
+                    {
+                        if (lines >= 90) break;
+                        var go = (f as Component)?.gameObject;
+                        if (go == null || go.scene.name != scene) continue;
+                        string fsmName = SafeGet(() => pFsmName?.GetValue(f, null)) as string ?? "";
+                        if (!Matches(go.name) && !Matches(fsmName)) continue;
+                        string state = SafeGet(() => pActiveState?.GetValue(f, null)) as string ?? "?";
+                        L.LogInfo($"[Penitence][MAP]   FSM '{fsmName}' state='{state}' on '{go.name}' active={go.activeInHierarchy}");
+                        lines++;
+                    }
+            }
+            L.LogInfo($"[Penitence][MAP] ==== end {scene} ({lines} objects) ====");
+        }
+
+        static bool Matches(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            foreach (var k in DumpKeywords) if (s.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
         }
 
         // Put the "penitence decision" flags back to their fresh/unresolved values so the statue
