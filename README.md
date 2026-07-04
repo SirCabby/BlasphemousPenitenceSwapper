@@ -25,28 +25,32 @@ the interactable isn't "consumed" and you still have a penitence. A brand-new sa
 lock, and it stays set on the save, which is why a game that already used the statue loads with it
 still disabled.
 
-Separately, when the statue *is* available it branches on `PenitenceCheckCurrent`: no penitence →
-choose menu; has a penitence → abandon-only menu. And if you ever **abandon** a penitence you're
-left with none (plus an `Abandoned = true` marker) — another state the statue won't operate in.
+The statue's room also has an object **`PenitenceGateTrigger`** — an FSM that, when you walk
+toward the right exit, closes the **`PenitenceGateOpen`** gate and forces you to (re)choose a
+penitence. That is vanilla True Torment's "pick one before you can leave" mechanic.
+
+When the statue *is* available it branches on `PenitenceCheckCurrent`: no penitence → choose menu;
+has a penitence → abandon-only menu. And if you ever **abandon** a penitence you're left with none
+(plus an `Abandoned = true` marker) — another state the statue won't operate in.
 
 ### What the mod does
 
 It changes **no game files**, only in-memory behaviour while running:
 
-1. **Runtime keeper (once per level load).**
-   - Resets `PENITENCE_EVENT_FINISHED` / `PENITENCE_PENITENCE` / `PENITENCE_NO_PENITENCE` to
-     `false`, so the statue is treated as "not yet resolved" and stays **available**. Your current
-     penitence is left **active** — only the event flags change.
-   - Clears any `Abandoned` marker on the three penitences, and if that left you with none,
-     re-activates the one that was abandoned, so the statue always has a penitence to swap.
-   - Un-consumes / reactivates any penitence-statue object a stuck save had disabled.
-
-   A brand-new save that has simply never used the statue is left untouched (its flags are already
-   `false`).
+1. **Runtime keeper (every ~0.5s in a gameplay level).**
+   - Keeps `PENITENCE_EVENT_FINISHED` / `PENITENCE_PENITENCE` / `PENITENCE_NO_PENITENCE` at
+     `false`, so the statue's FSM stays in its usable **`Wait for event`** state and can be used
+     **again right away — no room re-entry**. Your current penitence is left **active**; only the
+     event flags change.
+   - Disables **`PenitenceGateTrigger`** in the statue room, so the gate never closes and you're
+     **never forced to choose** — you just walk up and use the statue when you want.
+   - (Per level load) clears any `Abandoned` marker and re-activates a penitence if you were left
+     with none, and un-consumes/reactivates the statue interactable — repair for already-stuck
+     saves. A save that never used the statue is otherwise left untouched.
 
 2. **Harmony patch — `PenitenceCheckCurrent.OnEnter`.** When a penitence is active, the mod raises
-   the action's own `noPenitenceActive` event so the available statue opens the *choose* menu (a
-   swap) instead of the abandon-only menu. The menu's buttons call the real
+   the action's own `noPenitenceActive` event so the statue opens the *choose* menu (a swap)
+   instead of the abandon-only menu. The menu's buttons call the real
    `Core.PenitenceManager.ActivatePExx()` — a direct swap that never marks anything abandoned.
    Scoped so other FSMs are untouched.
 
@@ -58,14 +62,10 @@ Changes are written by the game itself and serialized on the next save — so **
 to make a swap permanent**. There's no custom UI and nothing bound to a key: you just use the
 statue.
 
-> **Timing:** the statue's FSM reads those flags when its scene loads. If you load a save while
-> standing in the statue's room, it may still look disabled on that first load (the mod resets the
-> flags a moment later). Step to an adjacent room and back and it will be lit; from then on it
-> stays available.
-
-> Earlier versions tried redirecting `UIController.ShowAbandonPenitenceWidget` to the choose
-> widget. That kept the FSM on its *abandon* branch, whose exit consumes/dims the statue.
-> Resetting the gating flag (and keeping a penitence active) is what actually re-enables it.
+> Earlier versions redirected `UIController.ShowAbandonPenitenceWidget`, or reset the gating flag
+> only on level load. The first kept the FSM on its abandon branch (which dims the statue); the
+> second re-armed the exit gate and needed a room re-entry after each swap. Keeping the flags clear
+> continuously *and* disabling the exit trigger is what makes the statue always-on with no gate.
 
 ## Build & install
 
@@ -78,13 +78,12 @@ statue.
 
 ## Usage
 
-1. Load your save (any mode, including True Torment). If the statue was stuck (disabled) from
-   earlier use, change level once so the keeper resets the gating flags — see the timing note
-   above; if it's still dim on the room you loaded into, step out and back.
-2. Walk up to the **Confessor penitence statue** and interact with it as normal.
-3. The **choose penitence** menu opens. Pick PE01 / PE02 / PE03.
+1. Load your save (any mode, including True Torment).
+2. Walk up to the **Confessor penitence statue** — it stays lit and ready. Interact with it.
+3. The **choose penitence** menu opens. Pick PE01 / PE02 / PE03. Swap as often as you like; you're
+   never forced to choose and the exit gate stays open.
 4. **Rest at a Prie Dieu** afterwards to save the change.
 
-On startup the BepInEx console logs `[Penitence] v1.3 ready ...`. If it logs a warning instead,
+On startup the BepInEx console logs `[Penitence] v1.5 ready ...`. If it logs a warning instead,
 the game's penitence code didn't match what the mod expects (e.g. after a game update). The keeper
 also logs each time it resets a flag, clears an abandoned marker, or re-activates a penitence.
