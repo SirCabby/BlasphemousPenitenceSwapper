@@ -28,11 +28,14 @@ namespace BlasPenitenceSwapper
     //   2) Disables PenitenceGateTrigger so it never closes the gate or forces a choice.
     //   3) Keeps PENITENCE_EVENT_FINISHED / PENITENCE_PENITENCE / PENITENCE_NO_PENITENCE at false,
     //      so the statue stays "unresolved" (idles in Wait for event) and its menu is the CHOOSE
-    //      (swap) menu. Your active penitence is never removed.
-    //   4) Block the penitence exit gate from ever closing (Harmony on Gate.Open), so the statue's
+    //      (swap) menu with a "No Penitence" option.
+    //   4) Blocks the penitence exit gate from ever closing (Harmony on Gate.Open), so the statue's
     //      post-choice "Open door" toggle can't shut you in.
-    //   Plus: clear any Abandoned marker / re-activate so a penitence stays active (repairs stuck
-    //   saves).
+    //   5) Makes the menu's "No Penitence" option actually deactivate the current penitence (Harmony
+    //      on ChoosePenitenceWidget.ContinueWithNoPenitenceAndClose) so you can choose to have none.
+    //      It uses DeactivateCurrentPenitence (no Abandoned marker), so the keeper won't undo it.
+    //   Plus: clear any lingering Abandoned marker / re-activate only when a penitence was abandoned
+    //   the vanilla way and you'd otherwise be stuck (repairs old stuck saves).
     //
     // NOTE: the choose-vs-abandon menu is driven purely by the PENITENCE_PENITENCE flag above; the
     // statue does NOT use the PenitenceCheckCurrent action. We must not patch PenitenceCheckCurrent -
@@ -44,7 +47,7 @@ namespace BlasPenitenceSwapper
     // Scope: the entire mod only acts in True Torment (New Game Plus), detected via
     // Core.GameModeManager.CheckGameModeActive("NEW_GAME_PLUS"). In a regular New Game the
     // penitence statue is meant to stay dormant, so everything here is left vanilla.
-    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.10.0")]
+    [BepInPlugin("local.blasphemous.penitenceswapper", "Blasphemous Penitence Swapper", "1.11.0")]
     public class PenitenceSwapper : BaseUnityPlugin
     {
         const string CoreName         = "Framework.Managers.Core";
@@ -100,6 +103,11 @@ namespace BlasPenitenceSwapper
             // ever closing so a swap never shuts you in.
             int patched = TryPatch(harmony, "Tools.Level.Actionables.Gate:Open",
                                    nameof(Patches.BlockPenitenceGateClose));
+            // The statue's "No Penitence" option doesn't remove your penitence on its own; make it
+            // actually deactivate the current one so you can choose to have none. Safe now that the
+            // mod force-wakes the statue regardless of penitence state.
+            patched += TryPatch(harmony, "Gameplay.UI.Others.MenuLogic.ChoosePenitenceWidget:ContinueWithNoPenitenceAndClose",
+                                nameof(Patches.ClearPenitenceWhenNoneChosen));
 
             penitentType     = AccessTools.TypeByName(PenitentName);
             interactableType = AccessTools.TypeByName(InteractableName);
@@ -126,9 +134,9 @@ namespace BlasPenitenceSwapper
 
             bool coreOk = pCoreEvents != null && mSetFlag != null && mGetFlag != null;
             bool fsmOk  = fsmType != null && pActiveState != null && mSendEvent != null;
-            L.LogInfo($"[Penitence] v1.10 ready (True Torment only). gatePatch={patched == 1}  flags={coreOk}  fsm={fsmOk}. " +
-                      "Statue stays lit; exit gate never closes or forces a choice.");
-            if (patched != 1 || !coreOk || !fsmOk)
+            L.LogInfo($"[Penitence] v1.11 ready (True Torment only). patches={patched}/2  flags={coreOk}  fsm={fsmOk}. " +
+                      "Statue stays lit; swap or remove your penitence; exit gate never closes.");
+            if (patched != 2 || !coreOk || !fsmOk)
                 L.LogWarning("[Penitence] some hooks didn't resolve - the game's penitence code may have changed; behaviour may be partial.");
         }
 
@@ -293,6 +301,23 @@ namespace BlasPenitenceSwapper
             if (go != null && go.name.IndexOf("PenitenceGate", StringComparison.OrdinalIgnoreCase) >= 0)
                 return false;                                        // closing the penitence gate -> block
             return true;
+        }
+
+        // "No Penitence" chosen at the statue -> actually deactivate the current penitence, so you
+        // can end up with none. Uses DeactivateCurrentPenitence (which does NOT set the Abandoned
+        // marker), so the keeper won't re-activate it. No-op if nothing is active.
+        internal static void ClearPenitenceWhenNoneChosen()
+        {
+            try
+            {
+                if (!PenitenceSwapper.IsTrueTorment()) return;
+                var coreType = AccessTools.TypeByName("Framework.Managers.Core");
+                var mgr = coreType?.GetProperty("PenitenceManager", BindingFlags.Public | BindingFlags.Static)
+                                 ?.GetValue(null, null);
+                mgr?.GetType().GetMethod("DeactivateCurrentPenitence", BindingFlags.Public | BindingFlags.Instance)
+                             ?.Invoke(mgr, null);
+            }
+            catch (Exception e) { PenitenceSwapper.L.LogWarning($"[Penitence] could not clear penitence: {e.Message}"); }
         }
     }
 }

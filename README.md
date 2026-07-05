@@ -11,8 +11,8 @@ The three penitences are:
 - **PE03 — Penitence of the True Guilt**
 
 With this mod installed, walking up to the statue always opens the game's normal **choose
-penitence** menu so you can switch to any of the three. You always keep a penitence active — see
-"the abandoned trap" below for why.
+penitence** menu, so you can switch to any of the three — or pick **No Penitence** to remove yours
+entirely. The statue stays usable in either state.
 
 ## How it works (discovered)
 
@@ -54,9 +54,11 @@ It changes **no game files**, only in-memory behaviour while running:
    `Core.PenitenceManager.ActivatePExx()` — a direct swap that never marks anything abandoned.
    Scoped so other FSMs are untouched.
 
-   > The choose menu still has a "No Penitence" button. The mod leaves it a harmless no-op (it
-   > keeps your current penitence) rather than a real removal — removing your penitence is exactly
-   > what bricks the statue.
+   > The choose menu's **"No Penitence"** button now actually removes your penitence — the mod
+   > patches `ChoosePenitenceWidget.ContinueWithNoPenitenceAndClose` to call
+   > `DeactivateCurrentPenitence()`. This is safe because the statue is force-woken by the mod, so
+   > being penitence-less no longer disables it (it did in older versions, which is why this was a
+   > no-op before).
 
 Changes are written by the game itself and serialized on the next save — so **rest at a Prie Dieu
 to make a swap permanent**. There's no custom UI and nothing bound to a key: you just use the
